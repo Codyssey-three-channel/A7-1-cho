@@ -40,6 +40,7 @@
 
 - [docs/study/yolo.md](docs/study/yolo.md): YOLO 개념, 버전 흐름, 다른 탐지 모델과 비교, YOLO26s를 고른 이유
 - [docs/study/stack.md](docs/study/stack.md): FastAPI, React + Vite, SQLite, ONNX 선택 근거
+- [docs/study/confidence.md](docs/study/confidence.md): 탐지 신뢰도 기준값 실험(0.05~0.7 비교, 0.25 유지)
 
 ## 범위
 
@@ -109,6 +110,27 @@ mkdir -p models && mv yolo26s.onnx models/model.onnx
 ```
 
 판정 기준값(경계 마진, 확정 횟수, 신뢰도 하한), API 목록, 상태 전이 규칙은 [backend/README.md](backend/README.md), 화면 구성과 상태 색은 [frontend/README.md](frontend/README.md)에 있습니다.
+
+## 시연 순서
+
+샘플은 먼저 만들어 둡니다(레포에 이미지를 넣지 않고 스크립트로 생성). 자세한 장면 설명과 출처는 [samples/README.md](samples/README.md)에 있습니다.
+
+```bash
+.venv/bin/python samples/fetch_coco.py      # COCO 공개 사진(CC BY 2.0) 받기
+.venv/bin/python samples/make_samples.py    # 바닥 테이프 합성 장면 + 12초 영상 → samples/out/coco/
+cd backend && ../.venv/bin/python -m app.seed --reset   # 시연 직전 시드 초기화
+```
+
+1. **대시보드**: 섹터별 상태와 미확인 알람 수, CAM-B2가 "점검 불가"로 위반 없음과 구분돼 보이는 것을 확인합니다.
+2. **알람 처리**: A 주통로 잠정 알람(오늘 2회 관측)을 열어 증거 이미지를 보고 "조치 완료"를 사유와 함께 입력합니다.
+3. **보고서**: 주간 보기로 건수·조치율, 반복 위반(A 주통로, B 프레스 설비 구역)과 추이를 보여 줍니다.
+4. **구역 설정**: CAM-A1 배경으로 `A1_normal.jpg`를 골라 등록된 구역이 바닥 테이프와 겹치는 것과 점 4개 구역 지정 방법을 보여 줍니다.
+5. **샘플 점검 실행** (대시보드 아래 "점검 실행"): CAM-A1에 `A1_normal.jpg` → `A2_walkway_violation.jpg` 순으로 올려 정상 → 위반 후보·잠정 알람을 보고, `A_move.mp4`(간격 1초)로 위반 후보가 3회째에 확정되는 흐름을, `broken.jpg`로 점검 불가 기록을 보여 줍니다.
+6. **알람 처리로 돌아가기**: 방금 생긴 알람을 처리하고 대시보드 숫자가 바뀌는 것으로 마무리합니다.
+
+2단계에서 주통로 알람을 처리하지 않고 넘어가면 오늘 관측 2회가 이어져서, 5단계에서 첫 위반 이미지가 바로 "위반 확정"으로 나옵니다.
+
+모델 파일 없이(Mock 탐지기) 시연하면 5단계는 이미지와 무관하게 고정 결과가 나옵니다. 차이는 [samples/README.md](samples/README.md#mock-탐지기-시연과-실제-사진-시연)에 정리했습니다. 판정이 기대대로 나오는지는 `.venv/bin/python samples/check_samples.py`로 서버 없이 미리 확인할 수 있습니다.
 
 ## 현재 구현된 기능
 

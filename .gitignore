@@ -30,3 +30,7 @@ data/uploads/
 .Spotlight-V100
 .Trashes
 Icon
+
+# 시연 샘플 (스크립트로 받거나 생성)
+samples/coco/
+samples/out/
