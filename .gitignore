@@ -1,0 +1,24 @@
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node
+node_modules/
+dist/
+
+# 환경 설정과 비밀값
+.env
+.env.*
+
+# 모델 가중치와 증거 이미지 등 대용량 산출물
+*.pt
+*.onnx
+data/evidence/
+data/uploads/
+
+# OS
+.DS_Store
