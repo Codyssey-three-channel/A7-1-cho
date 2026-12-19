@@ -26,14 +26,20 @@
 
 | 구분 | 선택 | 쉬운 설명 |
 |---|---|---|
-| 객체 탐지 | Ultralytics YOLO26s | 사진 속에서 물품의 위치를 네모 상자로 찾아주는 모델입니다. 최신 세대 중 작은 크기(small)라 일반 컴퓨터 CPU에서도 빠르게 돌고, 30초 주기 스냅샷 점검에 충분합니다. |
-| 이미지 처리 | OpenCV | 동영상에서 프레임을 뽑고, 구역 좌표 계산과 증거 이미지 표시를 담당합니다. |
-| 백엔드 | Python, FastAPI | 판정 로직, 상태 관리, 보고서 집계를 담당하는 서버입니다. 탐지 모델과 같은 언어라 연동이 단순합니다. |
-| 프론트엔드 | React, Vite | 섹터 대시보드, 알람 처리, 보고서 화면을 만드는 웹 화면 도구입니다. |
-| 데이터베이스 | PostgreSQL | 섹터·구역·점검·이벤트·조치 이력을 저장합니다. 로컬 개발 초기에는 SQLite로 시작할 수 있습니다. |
-| 질의 보조 (후순위) | Text-to-SQL | "지난주 A라인 통로 위반 몇 건이야" 같은 질문을 읽기 전용 조회로 바꿔주는 기능입니다. 직접 데이터를 바꾸지는 않습니다. |
+| 객체 탐지 | Ultralytics YOLO26s (ONNX) | 사진 속에서 물품의 위치를 네모 상자로 찾아주는 모델입니다. 작은 크기(small)라 일반 컴퓨터 CPU에서도 돌고, 겹친 상자를 정리하는 후처리(NMS)가 모델 안에 포함돼 있습니다. |
+| 추론 런타임 | onnxruntime | PyTorch 없이 ONNX 모델만으로 추론합니다. |
+| 이미지 처리 | OpenCV | 동영상 프레임 추출, 이미지 전처리, 증거 이미지 표시를 담당합니다. |
+| 백엔드 | Python, FastAPI | 판정 로직, 상태 관리, 보고서 집계를 담당하는 서버입니다. 탐지 코드와 같은 언어라 연동이 단순합니다. |
+| 프론트엔드 | React, Vite | 섹터 대시보드, 알람 처리, 보고서, 구역 설정 화면입니다. |
+| 데이터베이스 | SQLite | 로컬 프로토타입용 파일 DB입니다. 동시 쓰기나 배포가 필요해지면 PostgreSQL로 옮깁니다. |
+| 질의 보조 (후순위) | Text-to-SQL | "지난주 A라인 통로 위반 몇 건이야" 같은 질문을 읽기 전용 조회로 바꿔주는 기능입니다. 아직 구현하지 않았습니다. |
 
-탐지 클래스는 사전학습된 COCO 클래스(person, suitcase, handbag, chair, bottle 등)로 시작합니다. 상자처럼 사전학습에 없는 품목은 자체 라벨링 데이터로 추가 학습하는 단계를 확장으로 둡니다. 구역 겹침 면적 비율이 필요해지면 세그멘테이션 모델(YOLO26s-seg, 물품의 윤곽 모양까지 따는 모델)을 같은 파이프라인에 추가합니다.
+탐지 클래스는 사전학습된 COCO 클래스(person, suitcase, handbag, chair, bottle 등)로 시작합니다. 상자처럼 사전학습에 없는 품목은 자체 라벨링 데이터로 추가 학습하는 단계를 확장으로 둡니다. 구역 겹침 면적 비율이 필요해지면 세그멘테이션 모델(YOLO26s-seg)을 같은 파이프라인에 추가합니다.
+
+왜 이렇게 골랐는지는 따로 정리했습니다.
+
+- [docs/study/yolo.md](docs/study/yolo.md): YOLO 개념, 버전 흐름, 다른 탐지 모델과 비교, YOLO26s를 고른 이유
+- [docs/study/stack.md](docs/study/stack.md): FastAPI, React + Vite, SQLite, ONNX 선택 근거
 
 ## 범위
 
@@ -59,8 +65,63 @@
 
 ## 실행 방법
 
-아직 구현 초기 단계라 실행 명령은 준비 중입니다. 백엔드(FastAPI)와 프론트엔드(React + Vite)를 각각 로컬에서 띄우는 방식으로 정리할 예정이며, 단계별 계획은 `docs/implementation-plan.md`에 있습니다.
+Python 3.10 이상(개발 환경 3.12), Node.js 20.19 이상(Vite 8 요구) 기준입니다. 터미널 두 개에서 백엔드와 프론트엔드를 각각 띄웁니다.
 
-## 현재 상태
+### 1. 백엔드
 
-베이스코드 비교용 개인 프로토타입으로, 기획과 구현 계획 수립 단계입니다. 판정 파이프라인부터 만들고 대시보드·보고서를 함께 붙이며, Text-to-SQL은 마지막에 추가합니다.
+```bash
+python3 -m venv .venv                         # 레포 루트에서, 처음 한 번
+.venv/bin/pip install -r backend/requirements.txt
+cd backend
+../.venv/bin/python -m uvicorn app.main:app --reload --port 8000
+```
+
+- 처음 띄우면 `backend/data/app.db`를 만들고 시드 데이터(섹터 2, 카메라 3, 구역 3, 지난 7일 점검·이벤트·조치)를 넣습니다.
+- API 문서: http://localhost:8000/docs
+
+### 2. 프론트엔드
+
+```bash
+cd frontend
+npm install
+npm run dev        # http://localhost:5173
+```
+
+### 3. 탐지 모델 (선택)
+
+모델 파일이 없어도 실행됩니다. `models/model.onnx`가 없으면 정해진 탐지 결과를 돌려주는 Mock 탐지기로 동작하므로 화면 흐름과 판정 로직은 그대로 확인할 수 있습니다. 현재 어느 탐지기가 쓰이는지는 `GET /api/health`의 `detector`로 확인합니다.
+
+실제 YOLO로 돌리려면 Ultralytics가 공개한 사전학습 가중치(`yolo26s.pt`, Ultralytics 문서·GitHub 릴리스에서 무료 배포)를 ONNX로 내보내 `models/model.onnx`에 둡니다. 가중치와 ONNX 파일은 용량 때문에 git에 올리지 않습니다.
+
+```bash
+# 서버와 별도 환경에서 한 번만 (ultralytics는 서버 의존성에 넣지 않음)
+pip install ultralytics
+yolo export model=yolo26s.pt format=onnx      # yolo26s.pt가 없으면 자동으로 받음
+mkdir -p models && mv yolo26s.onnx models/model.onnx
+```
+
+다른 경로의 모델을 쓰려면 `A7_MODEL_PATH`, 탐지기를 강제로 고르려면 `A7_DETECTOR=mock|yolo`를 지정합니다. Ultralytics 모델은 AGPL-3.0 라이선스입니다.
+
+### 4. 테스트
+
+```bash
+.venv/bin/python -m pytest backend/tests      # 레포 루트에서
+```
+
+판정 기준값(경계 마진, 확정 횟수, 신뢰도 하한), API 목록, 상태 전이 규칙은 [backend/README.md](backend/README.md), 화면 구성과 상태 색은 [frontend/README.md](frontend/README.md)에 있습니다.
+
+## 현재 구현된 기능
+
+- 이미지 1장 점검과 동영상 점검(프레임 간격 지정, 시연 기본 1초)
+- YOLO26s ONNX 탐지, 모델이 없을 때 Mock 탐지기로 대체
+- 접지점(박스 하단 중심) 기반 구역 판정: 정상, 경계 경고, 위반 후보, 부재 후보, 점검 불가
+- 같은 구역·객체 후보가 연속 3회 관측되면 위반 확정, 고위험 구역은 확정 전 잠정 알람
+- 탐지 신뢰도 기록(기준 미만 탐지는 판정에서 빼고 기록만)
+- 증거 이미지 저장(구역, 탐지 상자, 접지점 표시)
+- 담당자 처리: 사용 중, 이동 작업 중, 정위치 이탈, 오탐, 확인 불가, 조치 완료(사유·유효 시간 포함). 조치 완료 뒤 다음 점검으로 개선·재발 확인
+- 섹터별 대시보드, 조치 필요 알람 목록, 일·주·월 보고서(건수, 조치율, 반복 위반, 추이)
+- 구역 설정 화면: 섹터·카메라 추가, 이미지 위에 점 4개로 구역 지정, 대상 객체·규칙·위험도·담당자·점검 주기 등록
+- 카메라 점검 실패·지연을 "점검 불가"로 표시해 위반 없음과 구분
+- 백엔드 테스트(판정 순수 함수, API 흐름, YOLO 전후처리)
+
+아직 없는 것: 로그인(로컬 프로토타입이라 생략), Text-to-SQL(후순위). 진행 상황은 [docs/implementation-plan.md](docs/implementation-plan.md)에 있습니다.

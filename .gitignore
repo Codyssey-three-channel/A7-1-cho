@@ -22,3 +22,11 @@ data/uploads/
 
 # OS
 .DS_Store
+
+# macOS
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+Icon
