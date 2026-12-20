@@ -3,16 +3,18 @@ import { useCallback, useEffect, useState } from 'react'
 export const API_BASE = (import.meta.env.VITE_API_BASE || 'http://localhost:8000').replace(/\/$/, '')
 
 export class ApiError extends Error {
-  constructor(message, { status = null, offline = false } = {}) {
+  constructor(message, { status = null, offline = false, detail = null } = {}) {
     super(message)
     this.status = status
     this.offline = offline
+    this.detail = detail
   }
 }
 
 function detailText(detail) {
   if (!detail) return ''
   if (typeof detail === 'string') return detail
+  if (typeof detail.message === 'string') return detail.message
   if (Array.isArray(detail)) {
     return detail.map((d) => `${(d.loc || []).slice(1).join('.')}: ${d.msg}`).join(' / ')
   }
@@ -42,7 +44,7 @@ export async function api(path, { method = 'GET', json, form } = {}) {
   }
   if (!res.ok) {
     const msg = detailText(body && body.detail) || res.statusText
-    throw new ApiError(`요청 실패 (${res.status}): ${msg}`, { status: res.status })
+    throw new ApiError(`요청 실패 (${res.status}): ${msg}`, { status: res.status, detail: body && body.detail })
   }
   return body
 }

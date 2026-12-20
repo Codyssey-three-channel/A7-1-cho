@@ -1,6 +1,6 @@
 """백엔드 설정값.
 
-환경변수로 덮어쓸 수 있는 값은 경로와 판정 기준값뿐이다. 비밀값은 다루지 않는다.
+환경변수로 덮어쓸 수 있는 값은 경로, 판정 기준값, 조회 상한이다. 비밀값은 여기서 다루지 않는다.
 """
 
 from __future__ import annotations
@@ -27,6 +27,10 @@ DETECTOR = os.getenv("A7_DETECTOR", "auto")
 
 # 동영상 점검 상한 (시연용 보호값)
 VIDEO_MAX_FRAMES = int(os.getenv("A7_VIDEO_MAX_FRAMES", "300"))
+
+# 자연어 조회(Text-to-SQL) 실행 상한. LLM 연결값(LLM_API_KEY 등)은 text_to_sql.py가 호출 시점에 읽는다.
+QUERY_MAX_ROWS = int(os.getenv("A7_QUERY_MAX_ROWS", "200"))  # 초과분은 잘라내고 truncated=true
+QUERY_TIMEOUT_MS = int(os.getenv("A7_QUERY_TIMEOUT_MS", "2000"))  # 초과 시 실행 중단
 
 CORS_ORIGINS = [
     "http://localhost:5173",

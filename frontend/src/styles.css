@@ -186,6 +186,17 @@ details { margin: 8px 0; }
 .tbar.tone-ok { background: var(--ok); }
 .trend-label { font-size: 11px; color: var(--none); text-align: center; white-space: nowrap; }
 
+/* 질문으로 조회 */
+.query-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.query-head h3 { margin: 0; }
+.query-form { display: flex; gap: 6px; margin-bottom: 8px; }
+.query-form input { flex: 1; min-width: 0; }
+.sql {
+  margin: 4px 0 8px; padding: 8px 10px; background: #f8f9fa; border: 1px solid var(--line); border-radius: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; white-space: pre-wrap; word-break: break-word;
+}
+.notice .sql { background: #fff; color: #202124; }
+
 /* 구역 편집기 */
 .canvas { position: relative; width: 100%; background: #202124; border-radius: 6px; overflow: hidden; user-select: none; }
 .canvas.picking { cursor: crosshair; }

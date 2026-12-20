@@ -32,7 +32,7 @@
 | 백엔드 | Python, FastAPI | 판정 로직, 상태 관리, 보고서 집계를 담당하는 서버입니다. 탐지 코드와 같은 언어라 연동이 단순합니다. |
 | 프론트엔드 | React, Vite | 섹터 대시보드, 알람 처리, 보고서, 구역 설정 화면입니다. |
 | 데이터베이스 | SQLite | 로컬 프로토타입용 파일 DB입니다. 동시 쓰기나 배포가 필요해지면 PostgreSQL로 옮깁니다. |
-| 질의 보조 (후순위) | Text-to-SQL | "지난주 A라인 통로 위반 몇 건이야" 같은 질문을 읽기 전용 조회로 바꿔주는 기능입니다. 아직 구현하지 않았습니다. |
+| 질의 보조 | Text-to-SQL | "지난주 A라인 통로 위반 몇 건이야" 같은 질문을 읽기 전용 조회로 바꿔주는 기능입니다. OpenAI 호환 API 키를 연결하면 LLM이, 없으면 규칙 기반 모의 변환이 SQL을 만듭니다. |
 
 탐지 클래스는 사전학습된 COCO 클래스(person, suitcase, handbag, chair, bottle 등)로 시작합니다. 상자처럼 사전학습에 없는 품목은 자체 라벨링 데이터로 추가 학습하는 단계를 확장으로 둡니다. 구역 겹침 면적 비율이 필요해지면 세그멘테이션 모델(YOLO26s-seg)을 같은 파이프라인에 추가합니다.
 
@@ -53,10 +53,11 @@
 - 담당자 확인, 사유 입력, 조치 완료 기록
 - 섹터별 대시보드와 일·주·월 보고서
 - 카메라·분석기 장애 상태 표시
+- Text-to-SQL 기반 보고서 검색(읽기 전용)
 
 후순위로 둡니다.
 
-- Text-to-SQL 기반 보고서 검색과 설정 제안
+- Text-to-SQL 기반 설정 제안(구역·규칙 변경을 질문으로 제안받는 기능)
 
 제외합니다.
 
@@ -103,7 +104,31 @@ mkdir -p models && mv yolo26s.onnx models/model.onnx
 
 다른 경로의 모델을 쓰려면 `A7_MODEL_PATH`, 탐지기를 강제로 고르려면 `A7_DETECTOR=mock|yolo`를 지정합니다. Ultralytics 모델은 AGPL-3.0 라이선스입니다.
 
-### 4. 테스트
+### 4. 자연어 조회 API 키 (선택)
+
+보고서 화면 아래 "질문으로 조회"에서 질문을 입력하면 생성된 SQL과 결과 표가 나옵니다(`POST /api/query`). 키가 없어도 동작합니다.
+
+- **모의 모드(키 없음, 기본)**: 규칙 기반으로 위반 건수, 알람 건수, 섹터별 현황, 최근·미처리 알람, 반복 위반, 점검 불가 카메라 질문을 SQL로 바꿉니다. 기간은 오늘, 어제, 지난주(최근 7일), 이번 달(최근 30일)을, 범위는 "A라인"처럼 섹터 앞 글자와 통로·자재·프레스 같은 구역 단어를 알아듣습니다. 못 알아들으면 예시 질문과 함께 안내 오류(422)를 돌려줍니다.
+- **LLM 모드**: 백엔드를 띄우는 셸에 환경변수를 넣으면 OpenAI 호환 `/chat/completions`로 SQL을 만듭니다. 스키마(`models.py` 기준 테이블·컬럼)와 등록된 섹터·구역 이름을 프롬프트에 넣습니다.
+
+```bash
+export LLM_API_KEY='여기에-본인-키'                 # 없으면 모의 모드
+export LLM_MODEL='gpt-4o-mini'                     # 선택, 기본 gpt-4o-mini
+export LLM_BASE_URL='https://api.openai.com/v1'    # 선택, OpenAI 호환 서버면 그 주소
+cd backend && ../.venv/bin/python -m uvicorn app.main:app --port 8000
+```
+
+`GET /api/query/info`의 `mode`가 `llm`이면 연결된 것입니다(키 값은 응답·로그에 남기지 않습니다). temperature를 받지 않는 모델이면 `LLM_TEMPERATURE=none`을 지정합니다. **키는 레포에 올리지 마세요.** 파일로 관리하려면 `.env`(이미 `.gitignore` 대상)에 두고 셸에서 불러옵니다.
+
+안전장치
+
+- SELECT(WITH 포함) 한 문장만 실행합니다. 주석, 세미콜론으로 이은 여러 문장, INSERT·UPDATE·DELETE·DROP·PRAGMA·ATTACH 등 쓰기·관리 키워드는 실행 전에 거부(400)합니다.
+- 조회 가능한 테이블은 기존 모델 테이블 8개(sectors, cameras, zones, objects, inspections, detections, events, actions)뿐입니다.
+- 실행은 읽기 전용 연결(`mode=ro`, `query_only`)과 SQLite authorizer로 한 번 더 막습니다. 정적 검사를 통과한 SQL도 쓰기·허용 외 테이블 읽기는 실패합니다.
+- 결과는 최대 200행(`A7_QUERY_MAX_ROWS`)에서 잘리고(`truncated`), 2초(`A7_QUERY_TIMEOUT_MS`)를 넘으면 중단합니다(408).
+- 생성된 SQL은 성공·거부 모두 응답에 포함하고, 질문·SQL·결과 상태·행 수·소요 시간을 `query_logs` 테이블에 남깁니다(`GET /api/query/logs`).
+
+### 5. 테스트
 
 ```bash
 .venv/bin/python -m pytest backend/tests      # 레포 루트에서
@@ -144,6 +169,7 @@ cd backend && ../.venv/bin/python -m app.seed --reset   # 시연 직전 시드 �
 - 섹터별 대시보드, 조치 필요 알람 목록, 일·주·월 보고서(건수, 조치율, 반복 위반, 추이)
 - 구역 설정 화면: 섹터·카메라 추가, 이미지 위에 점 4개로 구역 지정, 대상 객체·규칙·위험도·담당자·점검 주기 등록
 - 카메라 점검 실패·지연을 "점검 불가"로 표시해 위반 없음과 구분
-- 백엔드 테스트(판정 순수 함수, API 흐름, YOLO 전후처리)
+- 자연어 조회(Text-to-SQL): 질문 → 생성 SQL 표시 → 읽기 전용 실행 결과 표. API 키가 없으면 규칙 기반 모의 변환
+- 백엔드 테스트(판정 순수 함수, API 흐름, YOLO 전후처리, Text-to-SQL 안전장치)
 
-아직 없는 것: 로그인(로컬 프로토타입이라 생략), Text-to-SQL(후순위). 진행 상황은 [docs/implementation-plan.md](docs/implementation-plan.md)에 있습니다.
+아직 없는 것: 로그인(로컬 프로토타입이라 생략), Text-to-SQL 기반 설정 제안(후순위). 진행 상황은 [docs/implementation-plan.md](docs/implementation-plan.md)에 있습니다.

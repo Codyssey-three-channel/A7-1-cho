@@ -12,7 +12,7 @@ from sqlalchemy import text
 from . import config
 from .database import SessionLocal
 from .detector import get_detector
-from .routers import dashboard, events, inspections, setup
+from .routers import dashboard, events, inspections, query, setup
 from .seed import init_db
 
 
@@ -35,6 +35,7 @@ app.include_router(setup.router)
 app.include_router(inspections.router)
 app.include_router(events.router)
 app.include_router(dashboard.router)
+app.include_router(query.router)
 app.mount("/api/evidence", StaticFiles(directory=config.EVIDENCE_DIR), name="evidence")
 
 

@@ -22,7 +22,7 @@ cd backend
 .venv/bin/python -m pytest backend/tests
 ```
 
-`test_judgment.py`는 판정 순수 함수, `test_api.py`는 임시 DB로 API 전체 흐름을 확인한다.
+`test_judgment.py`는 판정 순수 함수, `test_api.py`는 임시 DB로 API 전체 흐름, `test_text_to_sql.py`는 조회 안전장치·모의 변환·LLM 어댑터(네트워크 호출 없이 대체)를 확인한다.
 
 ## 구조
 
@@ -32,7 +32,8 @@ cd backend
 | `app/detector.py` | `Detector` 프로토콜, `MockDetector`, 탐지기 선택(`get_detector`, auto/mock/yolo) |
 | `app/services.py` | 점검 파이프라인(탐지 → 판정 → 이벤트), 담당자 조치 상태 전이 |
 | `app/evidence.py` | 증거 이미지(구역·박스·접지점) 렌더링 |
-| `app/routers/` | API (setup, inspections, events, dashboard/reports) |
+| `app/text_to_sql.py` | 자연어 → SQL(LLM 어댑터 / 규칙 기반 모의 변환), SQL 정적 검사, 읽기 전용 실행 |
+| `app/routers/` | API (setup, inspections, events, dashboard/reports, query) |
 | `app/seed.py` | 시드 데이터 |
 
 ## API 요약
@@ -49,8 +50,29 @@ cd backend
 | GET | `/api/dashboard` | 섹터별 상태, 미확인 건수, 카메라 점검 상태 |
 | GET | `/api/reports?period=daily\|weekly\|monthly` | 건수, 조치율, 반복 위반, 추이 |
 | GET | `/api/evidence/{file}` | 증거 이미지 |
+| POST | `/api/query` | JSON: `question`. 생성 SQL(`sql`), `columns`, `rows`, `truncated`, `mode`(llm/mock) |
+| GET | `/api/query/info`, `/api/query/logs` | 조회 모드·상한·허용 테이블·예시 질문 / 최근 실행 기록 |
 
 시각은 UTC이며 응답에 `Z`가 붙는다.
+
+## 자연어 조회 (Text-to-SQL)
+
+| 환경변수 | 기본값 | 설명 |
+|---|---|---|
+| `LLM_API_KEY` | 없음 | 있으면 LLM 모드, 없으면 규칙 기반 모의 변환. 레포에 올리지 않는다 |
+| `LLM_MODEL` | `gpt-4o-mini` | 모델 이름 |
+| `LLM_BASE_URL` | `https://api.openai.com/v1` | OpenAI 호환 서버 주소. `/chat/completions`를 붙여 호출(urllib) |
+| `LLM_TIMEOUT_SEC` | `30` | LLM 응답 대기 |
+| `LLM_TEMPERATURE` | `0` | `none`이면 요청에서 뺀다 |
+| `A7_QUERY_MAX_ROWS` | `200` | 결과 행 상한(초과분 절단, `truncated=true`) |
+| `A7_QUERY_TIMEOUT_MS` | `2000` | 실행 시간 상한(progress handler로 중단) |
+
+처리 순서: SQL 생성 → `validate_sql`(SELECT/WITH 한 문장, 주석·다중문·쓰기 키워드 거부, FROM/JOIN 허용 테이블 확인)
+→ `execute_readonly`(읽기 전용 연결 + authorizer로 SELECT·허용 테이블 읽기만 허용, 시간·행 상한) → `query_logs` 기록.
+허용 테이블은 sectors, cameras, zones, objects, inspections, detections, events, actions이며 `query_logs`는 조회 대상이 아니다.
+
+오류 응답의 `detail`은 `{kind, message, sql}`: 400 `rejected`/`sql_error`, 408 `timeout`, 422 `unsupported`(모의 변환 미지원 질문), 502 `llm_error`.
+모의 변환에서 "위반"은 `judgment IN (violation_candidate, violation_confirmed)`이고 오탐(`false_positive`)은 뺀다. "지난주"는 최근 7일로 본다.
 
 ## 판정과 상태
 

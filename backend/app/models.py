@@ -164,3 +164,21 @@ class Action(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
 
     event: Mapped[Event] = relationship(back_populates="actions")
+
+
+class QueryLog(Base):
+    """자연어 조회(Text-to-SQL) 실행 기록. 조회 허용 테이블에는 포함하지 않는다."""
+
+    __tablename__ = "query_logs"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    question: Mapped[str] = mapped_column(Text)
+    generated_sql: Mapped[str | None] = mapped_column(Text, default=None)
+    mode: Mapped[str] = mapped_column(String(10))  # llm / mock
+    # ok / rejected(안전장치 거부) / error(생성·실행 실패) / unsupported(모의 변환이 못 알아들음)
+    status: Mapped[str] = mapped_column(String(20))
+    error: Mapped[str | None] = mapped_column(Text, default=None)
+    row_count: Mapped[int | None] = mapped_column(Integer, default=None)
+    truncated: Mapped[bool] = mapped_column(Boolean, default=False)
+    elapsed_ms: Mapped[int | None] = mapped_column(Integer, default=None)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)

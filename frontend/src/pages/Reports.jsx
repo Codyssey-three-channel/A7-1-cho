@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useApi } from '../api.js'
 import { Bar, Loader } from '../components.jsx'
+import QueryPanel from './QueryPanel.jsx'
 import {
   ACTION_TYPE, EVENT_STATUS, FOLLOW_UP, JUDGMENT, RISK, fmtRate, fmtTime, label, objectName, tone,
 } from '../labels.js'
@@ -202,6 +203,7 @@ export default function Reports() {
           </>
         )}
       </Loader>
+      <QueryPanel />
     </div>
   )
 }
